@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Love You Text Portrait — Smooth Zoom</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: #050507;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+      touch-action: none;
+    }
+
+    #stage {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* Subtle scanline texture overlay matching the video feel */
+    .scanlines {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background: repeating-linear-gradient(
+        to bottom,
+        rgba(255, 255, 255, 0.03) 0px,
+        rgba(255, 255, 255, 0.03) 1px,
+        rgba(0, 0, 0, 0.14) 1px,
+        rgba(0, 0, 0, 0.14) 3px
+      );
+      mix-blend-mode: overlay;
+      z-index: 4;
+    }
+
+    .hud {
+      position: fixed;
+      left: 14px;
+      right: 14px;
+      bottom: 16px;
+      z-index: 10;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      pointer-events: none;
+    }
+
+    .pill {
+      pointer-events: auto;
+      background: rgba(10, 10, 14, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      backdrop-filter: blur(10px);
+      color: #f4f4f8;
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .hint {
+      position: fixed;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      background: rgba(10, 10, 14, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(8px);
+      color: rgba(255, 255, 255, 0.85);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 11px;
+      white-space: nowrap;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <div class="hint" id="hintText">Tap for Song • Auto Zoom / Pinch</div>
+    <canvas id="scene"></canvas>
+    <div class="scanlines"></div>
+
+    <!-- Yahan apni song file ka naam/path daalein -->
+    <audio id="bgSong" src="song.mp3" loop preload="auto"></audio>
+
+    <div class="hud">
+      <button class="pill" id="audioBtn" type="button">Play Song</button>
+      <button class="pill" id="zoomBtn" type="button">Auto Zoom: ON</button>
+    </div>
+  </div>
+
+  <script>
+    // ==========================================
+    // 1. APNI JPG PHOTO YAHAN LAGAYEIN
+    // ==========================================
+    const PHOTO_SRC = "photo1.jpg";
+
+    // ==========================================
+    // 2. "LOVE YOU" IN DIFFERENT LANGUAGES (NO HINDI)
+    // ==========================================
+    const PHRASES = [
+      "Love you", "Te quiero", "Je t'aime", "Ich liebe dich",
+      "Ti amo", "Eu te amo", "愛してる", "사랑해", "أحبك",
+      "Я тебя люблю", "நான் உன்னை காதலிக்கிறேன்",
+      "నేను నిన్ను ప్రేమిస్తున్నాను", "আমি তোমায় ভালোবাসি",
+      "Ik hou van jou", "Seni seviyorum", "Mahal kita",
+      "ฉันรักคุณ", "Anh yêu em", "Σ' αγαπώ", "Kocham cię"
+    ];
+
+    const canvas = document.getElementById("scene");
+    const ctx = canvas.getContext("2d");
+    const audioEl = document.getElementById("bgSong");
+    const audioBtn = document.getElementById("audioBtn");
+    const zoomBtn = document.getElementById("zoomBtn");
+    const hintText = document.getElementById("hintText");
+
+    // Offscreen canvases for ultra-smooth texture masking
+    const textCanvas = document.createElement("canvas");
+    const tctx = textCanvas.getContext("2d");
+
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    let photoLoaded = false;
+
+    img.onload = () => { photoLoaded = true; };
+    img.src = PHOTO_SRC;
+
+    let width = 0, height = 0, dpr = 1;
+    let zoom = 1.0, targetZoom = 1.0, autoZoom = true;
+    let panX = 0, panY = 0;
+    let riseOffset = 0;
+    let lastTime = performance.now();
+
+    // Touch controls
+    let isDragging = false, lastX = 0, lastY = 0;
+    let pinchDist = 0, pinchZoom = 1;
+
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      textCanvas.width = canvas.width;
+      textCanvas.height = canvas.height;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      tctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener("resize", resize);
+    resize();
+
+    // Audio play/pause
+    async function toggleAudio() {
+      try {
+        if (audioEl.paused) {
+          await audioEl.play();
+          audioBtn.textContent = "Pause Song";
+          hintText.textContent = "Song Playing • Pinch/Drag or Auto Zoom";
+        } else {
+          audioEl.pause();
+          audioBtn.textContent = "Play Song";
+        }
+      } catch {
+        hintText.textContent = "Add song.mp3 & tap again";
+      }
+    }
+
+    audioBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleAudio(); });
+    zoomBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      autoZoom = !autoZoom;
+      zoomBtn.textContent = `Auto Zoom: ${autoZoom ? "ON" : "OFF"}`;
+    });
+    canvas.addEventListener("click", () => { if (audioEl.paused) toggleAudio(); });
+
+    function touchDist(a, b) {
+      return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    }
+
+    canvas.addEventListener("touchstart", (e) => {
+      if (e.touches.length === 1) {
+        isDragging = true;
+        lastX = e.touches[0].clientX;
+        lastY = e.touches[0].clientY;
+      } else if (e.touches.length === 2) {
+        isDragging = false;
+        autoZoom = false;
+        zoomBtn.textContent = "Auto Zoom: OFF";
+        pinchDist = touchDist(e.touches[0], e.touches[1]);
+        pinchZoom = targetZoom;
+      }
+    }, { passive: true });
+
+    canvas.addEventListener("touchmove", (e) => {
+      if (e.touches.length === 1 && isDragging) {
+        panX += e.touches[0].clientX - lastX;
+        panY += e.touches[0].clientY - lastY;
+        lastX = e.touches[0].clientX;
+        lastY = e.touches[0].clientY;
+      } else if (e.touches.length === 2 && pinchDist > 0) {
+        targetZoom = Math.min(3.5, Math.max(0.85, pinchZoom * (touchDist(e.touches[0], e.touches[1]) / pinchDist)));
+      }
+    }, { passive: true });
+
+    canvas.addEventListener("touchend", () => { isDragging = false; });
+
+    // Helper: draw cover-fitted image with zoom/pan
+    function drawPhoto(context, alpha = 1, filter = "none") {
+      if (!photoLoaded) return;
+      const imgRatio = img.width / img.height;
+      const viewRatio = width / height;
+      let drawW = width, drawH = height;
+
+      if (imgRatio > viewRatio) {
+        drawH = height;
+        drawW = height * imgRatio;
+      } else {
+        drawW = width;
+        drawH = width / imgRatio;
+      }
+
+      drawW *= zoom;
+      drawH *= zoom;
+      const x = (width - drawW) / 2 + panX;
+      const y = (height - drawH) / 2 + panY;
+
+      context.save();
+      context.globalAlpha = alpha;
+      context.filter = filter;
+      context.drawImage(img, x, y, drawW, drawH);
+      context.restore();
+    }
+
+    function render(now) {
+      const dt = Math.min((now - lastTime) / 1000, 0.05);
+      lastTime = now;
+      const t = now / 1000;
+
+      // Smooth cinematic zoom in & out
+      if (autoZoom) {
+        const wave = (Math.sin(t * 0.68) + 1) * 0.5;
+        targetZoom = 1.0 + Math.pow(wave, 1.4) * 1.45;
+      }
+
+      const prevZoom = zoom;
+      zoom += (targetZoom - zoom) * Math.min(1, dt * 6.0);
+
+      // Words smoothly drift UPWARD as it zooms in/out
+      const zoomPush = Math.max(0, zoom - prevZoom) * 240;
+      riseOffset += dt * 32 + zoomPush;
+
+      // 1. Clear main screen
+      ctx.fillStyle = "#050507";
+      ctx.fillRect(0, 0, width, height);
+
+      // 2. Subtle dark base photo so shadows & face depth stay rich
+      drawPhoto(ctx, 0.28, "grayscale(85%) contrast(130%) brightness(65%)");
+
+      // 3. Draw dense "Love you" text layer onto offscreen canvas
+      tctx.clearRect(0, 0, width, height);
+      const fontSize = Math.max(7.5, Math.min(14, 9.2 * Math.pow(zoom, 0.55)));
+      const lineHeight = fontSize * 1.18;
+
+      tctx.font = `700 ${fontSize.toFixed(1)}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", sans-serif`;
+      tctx.textBaseline = "top";
+      tctx.fillStyle = "#ffffff";
+
+      const rows = Math.ceil(height / lineHeight) + 4;
+      const scrollRow = Math.floor(riseOffset / lineHeight);
+      const subShift = riseOffset % lineHeight;
+
+      for (let r = -2; r < rows; r++) {
+        const y = r * lineHeight - subShift;
+        const logicalRow = r + scrollRow;
+        let x = -30 + ((logicalRow * 19) % 45);
+        let c = 0;
+
+        while (x < width + 100) {
+          const word = PHRASES[Math.abs(logicalRow * 5 + c * 3) % PHRASES.length];
+          tctx.fillText(word, x, y);
+          x += tctx.measureText(word).width + fontSize * 0.42;
+          c++;
+        }
+      }
+
+      // 4. Mask your JPG photo's REAL colours onto the dense text
+      if (photoLoaded) {
+        tctx.save();
+        tctx.globalCompositeOperation = "source-in";
+        drawPhoto(tctx, 1.0, "contrast(132%) saturate(108%) brightness(112%)");
+        tctx.restore();
+      }
+
+      // 5. Composite masked text portrait onto main canvas
+      ctx.drawImage(textCanvas, 0, 0, width, height);
+
+      // 6. Soft warm-rose highlight glow when zoomed in (matches video feel)
+      const glowStrength = Math.min(0.18, (zoom - 1.0) * 0.12);
+      if (glowStrength > 0) {
+        const grad = ctx.createRadialGradient(
+          width * 0.5, height * 0.45, width * 0.08,
+          width * 0.5, height * 0.45, width * 0.72
+        );
+        grad.addColorStop(0, `rgba(255, 110, 125, ${glowStrength.toFixed(3)})`);
+        grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, width, height);
+      }
+
+      requestAnimationFrame(render);
+    }
+
+    requestAnimationFrame(render);
+  </script>
+</body>
+</html>
