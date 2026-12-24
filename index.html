@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Two-Stage Dot Portrait + Music</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: #040407;
+      color: #f5f5f7;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    canvas#stage {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100dvh;
+      display: block;
+    }
+
+    .hud-controls {
+      position: fixed;
+      bottom: max(18px, env(safe-area-inset-bottom));
+      right: 18px;
+      z-index: 10;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .pill-btn {
+      background: rgba(18, 18, 26, 0.72);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      backdrop-filter: blur(10px);
+      padding: 9px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      cursor: pointer;
+      opacity: 0.9;
+      transition: opacity 0.3s ease, transform 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+    }
+
+    .pill-btn:hover {
+      opacity: 1;
+      background: rgba(34, 34, 48, 0.88);
+      border-color: rgba(255, 255, 255, 0.32);
+    }
+
+    .pill-btn:active {
+      transform: scale(0.96);
+    }
+
+    .pill-btn.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .tap-hint {
+      position: fixed;
+      top: max(16px, env(safe-area-inset-top));
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      background: rgba(18, 18, 26, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      backdrop-filter: blur(8px);
+      padding: 6px 13px;
+      border-radius: 999px;
+      font-size: 12px;
+      color: rgba(245, 245, 247, 0.82);
+      pointer-events: none;
+      transition: opacity 0.5s ease;
+      white-space: nowrap;
+    }
+
+    .tap-hint.fade-out {
+      opacity: 0;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="stage"></canvas>
+
+  <div id="tapHint" class="tap-hint">Tap screen for sound</div>
+
+  <div class="hud-controls">
+    <button id="musicBtn" class="pill-btn" type="button">Sound: Off</button>
+    <button id="replayBtn" class="pill-btn hidden" type="button">Replay</button>
+  </div>
+
+  <audio id="bgMusic" src="song.mp3" loop preload="auto"></audio>
+
+  <script>
+    // ======= YAHAN APNA TEXT AUR FILE NAMES SET KAREIN =======
+    const CONFIG = {
+      photo1Src: "photo1.jpg",      // Repo mein pehli photo (Black & White)
+      photo2Src: "photo2.jpg",      // Repo mein dusri photo (Color)
+      text1: "EVERY MOMENT WITH YOU",
+      text2: "STILL MY FAVORITE",
+      holdAfterPhoto1Ms: 2000,
+      holdAfterPhoto2Ms: 2600,
+      ambientStarCount: 42
+    };
+
+    const canvas = document.getElementById("stage");
+    const ctx = canvas.getContext("2d");
+    const musicBtn = document.getElementById("musicBtn");
+    const replayBtn = document.getElementById("replayBtn");
+    const tapHint = document.getElementById("tapHint");
+    const bgMusic = document.getElementById("bgMusic");
+
+    let viewW = window.innerWidth;
+    let viewH = window.innerHeight;
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    let img1 = null;
+    let img2 = null;
+
+    let stage1Data = [];
+    let stage2Data = [];
+    let stars = [];
+
+    let animFrame = null;
+    let seqStartTime = 0;
+    let isPlayingMusic = false;
+
+    // Stage 1 timings (ms)
+    const T1_APPEAR_END = 1150;
+    const T1_SHATTER_START = 1300;
+    const T1_MORPH_START = 1800;
+    const T1_SETTLE_END = 4050;
+
+    // Stage 2 timings (relative to stage 2 start)
+    const T2_TEXT_END = 1150;
+    const T2_SHATTER_START = 1300;
+    const T2_MORPH_START = 1800;
+    const T2_SETTLE_END = 4050;
+
+    function resizeViewport() {
+      viewW = Math.max(320, window.innerWidth);
+      viewH = Math.max(480, window.innerHeight);
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      canvas.width = Math.floor(viewW * dpr);
+      canvas.height = Math.floor(viewH * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      buildStars();
+    }
+
+    function buildStars() {
+      stars = Array.from({ length: CONFIG.ambientStarCount }, () => ({
+        x: Math.random() * viewW,
+        y: Math.random() * viewH,
+        r: 0.5 + Math.random() * 1.2,
+        phase: Math.random() * Math.PI * 2,
+        speed: 0.0012 + Math.random() * 0.002
+      }));
+    }
+
+    function drawAmbientStars(now) {
+      for (let i = 0; i < stars.length; i++) {
+        const s = stars[i];
+        const alpha = 0.08 + 0.22 * (0.5 + 0.5 * Math.sin(now * s.speed + s.phase));
+        ctx.fillStyle = `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function drawBackground(now) {
+      const grad = ctx.createRadialGradient(
+        viewW * 0.5,
+        viewH * 0.45,
+        20,
+        viewW * 0.5,
+        viewH * 0.5,
+        Math.max(viewW, viewH) * 0.78
+      );
+      grad.addColorStop(0, "#0d0d16");
+      grad.addColorStop(0.65, "#06060a");
+      grad.addColorStop(1, "#030305");
+
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, viewW, viewH);
+      drawAmbientStars(now);
+    }
+
+    function easeOutCubic(t) {
+      return 1 - Math.pow(1 - t, 3);
+    }
+
+    function easeInOutCubic(t) {
+      return t < 0.5
+        ? 4 * t * t * t
+        : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    }
+
+    function createFallbackImage(variant) {
+      const off = document.createElement("canvas");
+      off.width = 720;
+      off.height = 960;
+      const octx = off.getContext("2d");
+
+      octx.fillStyle = "#060609";
+      octx.fillRect(0, 0, off.width, off.height);
+
+      if (variant === 1) {
+        const cx = 360, cy = 480;
+        octx.beginPath();
+        octx.moveTo(120, cy);
+        octx.quadraticCurveTo(360, cy - 165, 600, cy);
+        octx.quadraticCurveTo(360, cy + 165, 120, cy);
+        octx.fillStyle = "#e5e7eb";
+        octx.fill();
+
+        const g = octx.createRadialGradient(cx, cy, 12, cx, cy, 125);
+        g.addColorStop(0, "#111827");
+        g.addColorStop(0.5, "#6b7280");
+        g.addColorStop(1, "#09090b");
+        octx.beginPath();
+        octx.arc(cx, cy, 120, 0, Math.PI * 2);
+        octx.fillStyle = g;
+        octx.fill();
+
+        octx.beginPath();
+        octx.arc(cx, cy, 46, 0, Math.PI * 2);
+        octx.fillStyle = "#050507";
+        octx.fill();
+
+        octx.beginPath();
+        octx.arc(cx - 34, cy - 32, 18, 0, Math.PI * 2);
+        octx.fillStyle = "#ffffff";
+        octx.fill();
+      } else {
+        const cx = 360, cy = 470;
+        const bg = octx.createRadialGradient(cx, cy - 40, 20, cx, cy, 340);
+        bg.addColorStop(0, "#ff758c");
+        bg.addColorStop(0.55, "#ff7eb3");
+        bg.addColorStop(1, "#1e1b4b");
+        octx.fillStyle = bg;
+        octx.beginPath();
+        octx.arc(cx, cy, 240, 0, Math.PI * 2);
+        octx.fill();
+
+        octx.fillStyle = "#fde68a";
+        octx.beginPath();
+        octx.arc(cx, cy - 20, 95, 0, Math.PI * 2);
+        octx.fill();
+
+        octx.fillStyle = "#f43f5e";
+        octx.beginPath();
+        octx.arc(cx - 34, cy - 30, 14, 0, Math.PI * 2);
+        octx.arc(cx + 34, cy - 30, 14, 0, Math.PI * 2);
+        octx.fill();
+      }
+
+      const img = new Image();
+      img.src = off.toDataURL();
+      return img;
+    }
+
+    function loadImageWithFallback(src, fallbackImg) {
+      return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => {
+          if (fallbackImg.complete) {
+            resolve(fallbackImg);
+          } else {
+            fallbackImg.onload = () => resolve(fallbackImg);
+          }
+        };
+        img.src = src;
+      });
+    }
+
+    function sampleTextPoints(text, w, h) {
+      const off = document.createElement("canvas");
+      off.width = w;
+      off.height = h;
+      const octx = off.getContext("2d");
+
+      const clean = (text || "").trim() || "HELLO";
+      const maxWidth = w * 0.86;
+      let fontSize = Math.max(22, Math.min(52, Math.floor(w / Math.max(9, clean.length * 0.62))));
+
+      octx.font = `700 ${fontSize}px system-ui, -apple-system, sans-serif`;
+      while (octx.measureText(clean).width > maxWidth && fontSize > 16) {
+        fontSize -= 2;
+        octx.font = `700 ${fontSize}px system-ui, -apple-system, sans-serif`;
+      }
+
+      octx.fillStyle = "#ffffff";
+      octx.textAlign = "center";
+      octx.textBaseline = "middle";
+      octx.fillText(clean, w / 2, h / 2);
+
+      const data = octx.getImageData(0, 0, w, h).data;
+      const pts = [];
+      const gap = w < 500 ? 4 : 5;
+
+      for (let y = 0; y < h; y += gap) {
+        for (let x = 0; x < w; x += gap) {
+          if (data[(y * w + x) * 4 + 3] > 125) {
+            pts.push({ x, y });
+          }
+        }
+      }
+      return pts;
+    }
+
+    function sampleImageTargets(img, w, h, colorMode) {
+      const off = document.createElement("canvas");
+      off.width = w;
+      off.height = h;
+      const octx = off.getContext("2d");
+
+      octx.fillStyle = "#040406";
+      octx.fillRect(0, 0, w, h);
+
+      const padX = Math.max(12, w * 0.04);
+      const padY = Math.max(24, h * 0.08);
+      const availW = Math.max(120, w - padX * 2);
+      const availH = Math.max(120, h - padY * 2);
+
+      const scale = Math.min(availW / img.width, availH / img.height);
+      const drawW = img.width * scale;
+      const drawH = img.height * scale;
+      const offsetX = (w - drawW) / 2;
+      const offsetY = (h - drawH) / 2;
+
+      octx.drawImage(img, offsetX, offsetY, drawW, drawH);
+      const data = octx.getImageData(0, 0, w, h).data;
+
+      const step = w < 500 ? 3 : 4;
+      const targets = [];
+
+      for (let y = 0; y < h; y += step) {
+        for (let x = 0; x < w; x += step) {
+          const idx = (y * w + x) * 4;
+          const r = data[idx];
+          const g = data[idx + 1];
+          const b = data[idx + 2];
+          const a = data[idx + 3];
+          if (a < 40) continue;
+
+          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+          const contrasted = Math.max(0, Math.min(255, (lum - 128) * 1.24 + 128));
+          const norm = contrasted / 255;
+
+          if (lum > 14) {
+            let radius, color;
+            if (colorMode === "bw") {
+              radius = Math.max(0.9, norm * 1.75);
+              color = `rgba(255, 255, 255, ${Math.min(1, 0.2 + norm * 0.85).toFixed(2)})`;
+            } else {
+              radius = Math.max(1.05, (0.4 + norm * 0.6) * 1.65);
+              color = `rgb(${r}, ${g}, ${b})`;
+            }
+
+            targets.push({ x, y, radius, color });
+          }
+        }
+      }
+
+      const maxParticles = w < 500 ? 4800 : 6800;
+      if (targets.length > maxParticles) {
+        for (let i = targets.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [targets[i], targets[j]] = [targets[j], targets[i]];
+        }
+        return targets.slice(0, maxParticles);
+      }
+
+      return targets;
+    }
+
+    function buildStagePack(text, img, colorMode, w, h) {
+      const textPts = sampleTextPoints(text, w, h);
+      const imgTargets = sampleImageTargets(img, w, h, colorMode);
+
+      return imgTargets.map((target, idx) => {
+        const tp = textPts.length > 0 ? textPts[idx % textPts.length] : { x: w / 2, y: h / 2 };
+        const angle = Math.random() * Math.PI * 2;
+        const burst = 50 + Math.random() * 210;
+
+        return {
+          tx: tp.x,
+          ty: tp.y,
+          sx: tp.x + Math.cos(angle) * burst,
+          sy: tp.y + Math.sin(angle) * burst,
+          fx: target.x,
+          fy: target.y,
+          radius: target.radius,
+          color: target.color,
+          delay: Math.random() * 0.22
+        };
+      });
+    }
+
+    function prepareAll() {
+      resizeViewport();
+      if (!img1 || !img2) return;
+
+      stage1Data = buildStagePack(CONFIG.text1, img1, "bw", viewW, viewH);
+      stage2Data = buildStagePack(CONFIG.text2, img2, "color", viewW, viewH);
+
+      startSequence();
+    }
+
+    function startSequence() {
+      if (animFrame) cancelAnimationFrame(animFrame);
+      replayBtn.classList.add("hidden");
+      seqStartTime = performance.now();
+      animFrame = requestAnimationFrame(render);
+    }
+
+    function drawCenteredText(text, alpha, yOffset) {
+      const clean = (text || "").trim() || "HELLO";
+      const maxWidth = viewW * 0.86;
+      let fontSize = Math.max(22, Math.min(52, Math.floor(viewW / Math.max(9, clean.length * 0.62))));
+
+      ctx.save();
+      ctx.font = `700 ${fontSize}px system-ui, -apple-system, sans-serif`;
+      while (ctx.measureText(clean).width > maxWidth && fontSize > 16) {
+        fontSize -= 2;
+        ctx.font = `700 ${fontSize}px system-ui, -apple-system, sans-serif`;
+      }
+
+      ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+      ctx.fillStyle = "#ffffff";
+      ctx.shadowColor = "rgba(255, 255, 255, 0.28)";
+      ctx.shadowBlur = 14;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(clean, viewW / 2, viewH / 2 + yOffset);
+      ctx.restore();
+    }
+
+    function drawStaticPhoto(pack, now, isColorPhoto) {
+      const breathe = isColorPhoto ? 1 + 0.04 * Math.sin(now * 0.0022) : 1;
+      for (let i = 0; i < pack.length; i++) {
+        const p = pack[i];
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.fx, p.fy, p.radius * breathe, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function drawMorphParticles(pack, elapsed, shatterStart, morphStart, settleEnd) {
+      if (elapsed < morphStart) {
+        const shatterT = Math.min(1, (elapsed - shatterStart) / Math.max(1, morphStart - shatterStart));
+        const eShatter = easeOutCubic(shatterT);
+
+        for (let i = 0; i < pack.length; i++) {
+          const p = pack[i];
+          const x = p.tx + (p.sx - p.tx) * eShatter;
+          const y = p.ty + (p.sy - p.ty) * eShatter;
+          ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
+          ctx.beginPath();
+          ctx.arc(x, y, 1.65, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else {
+        const morphSpan = Math.max(1, settleEnd - morphStart);
+        const globalMorph = Math.max(0, Math.min(1, (elapsed - morphStart) / morphSpan));
+
+        for (let i = 0; i < pack.length; i++) {
+          const p = pack[i];
+          const localT = Math.max(0, Math.min(1, (globalMorph - p.delay) / Math.max(0.01, 1 - p.delay)));
+          const eMorph = easeInOutCubic(localT);
+
+          const x = p.sx + (p.fx - p.sx) * eMorph;
+          const y = p.sy + (p.fy - p.sy) * eMorph;
+          const r = 1.65 + (p.radius - 1.65) * eMorph;
+
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(x, y, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    function render(now) {
+      const elapsed = now - seqStartTime;
+      drawBackground(now);
+
+      const stage1End = T1_SETTLE_END + CONFIG.holdAfterPhoto1Ms;
+      const gatherDuration = 950;
+      const stage2Start = stage1End + gatherDuration;
+      const stage2TotalEnd = stage2Start + T2_SETTLE_END + CONFIG.holdAfterPhoto2Ms;
+
+      if (elapsed < T1_SHATTER_START) {
+        const t = Math.min(1, elapsed / T1_APPEAR_END);
+        drawCenteredText(CONFIG.text1, easeOutCubic(t), (1 - easeOutCubic(t)) * 14);
+      } else if (elapsed < T1_SETTLE_END) {
+        drawMorphParticles(stage1Data, elapsed, T1_SHATTER_START, T1_MORPH_START, T1_SETTLE_END);
+      } else if (elapsed < stage1End) {
+        drawStaticPhoto(stage1Data, now, false);
+      } else if (elapsed < stage2Start) {
+        const gT = Math.min(1, (elapsed - stage1End) / gatherDuration);
+        const eG = easeInOutCubic(gT);
+
+        for (let i = 0; i < stage2Data.length; i++) {
+          const p2 = stage2Data[i];
+          const p1 = stage1Data[i % stage1Data.length];
+          const x = p1.fx + (p2.tx - p1.fx) * eG;
+          const y = p1.fy + (p2.ty - p1.fy) * eG;
+          const r = p1.radius + (1.7 - p1.radius) * eG;
+
+          ctx.fillStyle = "rgba(255, 255, 255, 0.95)";
+          ctx.beginPath();
+          ctx.arc(x, y, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (elapsed < stage2Start + T2_SHATTER_START) {
+        const s2Elapsed = elapsed - stage2Start;
+        const t = Math.min(1, s2Elapsed / T2_TEXT_END);
+        drawCenteredText(CONFIG.text2, easeOutCubic(t), (1 - easeOutCubic(t)) * 12);
+      } else if (elapsed < stage2Start + T2_SETTLE_END) {
+        const s2Elapsed = elapsed - stage2Start;
+        drawMorphParticles(stage2Data, s2Elapsed, T2_SHATTER_START, T2_MORPH_START, T2_SETTLE_END);
+      } else {
+        drawStaticPhoto(stage2Data, now, true);
+        replayBtn.classList.remove("hidden");
+      }
+
+      if (elapsed < stage2TotalEnd + 100) {
+        animFrame = requestAnimationFrame(render);
+      }
+    }
+
+    async function toggleMusic(forcePlay = false) {
+      try {
+        if (!isPlayingMusic || forcePlay) {
+          await bgMusic.play();
+          isPlayingMusic = true;
+          musicBtn.textContent = "Sound: On";
+          tapHint.classList.add("fade-out");
+        } else {
+          bgMusic.pause();
+          isPlayingMusic = false;
+          musicBtn.textContent = "Sound: Off";
+        }
+      } catch (err) {
+        // Autoplay blocked until user interaction
+      }
+    }
+
+    musicBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleMusic();
+    });
+
+    replayBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (!isPlayingMusic) toggleMusic(true);
+      startSequence();
+    });
+
+    canvas.addEventListener("click", () => {
+      if (!isPlayingMusic) {
+        toggleMusic(true);
+      } else if (!replayBtn.classList.contains("hidden")) {
+        startSequence();
+      }
+    });
+
+    window.addEventListener("resize", () => {
+      prepareAll();
+    });
+
+    (async function init() {
+      resizeViewport();
+      const fb1 = createFallbackImage(1);
+      const fb2 = createFallbackImage(2);
+      [img1, img2] = await Promise.all([
+        loadImageWithFallback(CONFIG.photo1Src, fb1),
+        loadImageWithFallback(CONFIG.photo2Src, fb2)
+      ]);
+      prepareAll();
+      toggleMusic(true);
+    })();
+  </script>
+</body>
+</html>
