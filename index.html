@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SORRYLETTER.TXT</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,400;1,600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #030102;
+      --pink: #ff6fa8;
+      --red: #ff2a4b;
+      --mono: "IBM Plex Mono", monospace;
+      --serif: "Cormorant Garamond", Georgia, serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: var(--bg);
+      color: #fff;
+      overflow: hidden;
+      font-family: var(--mono);
+      touch-action: manipulation;
+    }
+
+    #sourcePhoto, #photoPicker { display: none; }
+
+    .stage {
+      position: relative;
+      width: 100vw;
+      height: 100dvh;
+      max-width: 540px;
+      margin: 0 auto;
+      overflow: hidden;
+      background: var(--bg);
+    }
+
+    /* Pure text-portrait canvas (NO background photo!) */
+    #textPortraitCanvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 0;
+      will-change: transform, opacity;
+      pointer-events: none;
+    }
+
+    .word-wall {
+      position: absolute;
+      inset: -16%;
+      display: flex;
+      flex-wrap: wrap;
+      align-content: center;
+      justify-content: center;
+      gap: 4px 10px;
+      padding: 16px;
+      pointer-events: none;
+      will-change: transform, opacity;
+    }
+
+    .wall-word {
+      font-family: var(--serif);
+      font-size: clamp(1.1rem, 4.8vw, 1.9rem);
+      color: rgba(255, 224, 236, 0.9);
+      text-shadow: 0 0 12px rgba(255, 55, 115, 0.7);
+      white-space: nowrap;
+    }
+
+    .hero-sorry {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      font-family: var(--serif);
+      font-size: clamp(3rem, 13vw, 4.8rem);
+      color: #fff;
+      text-shadow: 0 0 12px #fff, 0 0 28px var(--pink), 0 0 54px var(--red);
+      z-index: 6;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    .spotlight {
+      position: absolute;
+      width: 220px;
+      height: 220px;
+      border-radius: 50%;
+      left: 50%;
+      top: 48%;
+      transform: translate(-50%, -50%);
+      background: radial-gradient(
+        circle,
+        rgba(255, 70, 128, 0.48) 0%,
+        rgba(255, 30, 65, 0.2) 45%,
+        rgba(255, 30, 65, 0) 72%
+      );
+      mix-blend-mode: screen;
+      filter: blur(10px);
+      opacity: 0;
+      z-index: 7;
+      pointer-events: none;
+    }
+
+    .callout-floating {
+      position: absolute;
+      left: 50%;
+      top: 48%;
+      transform: translate(-50%, -50%);
+      font-size: 0.7rem;
+      letter-spacing: 0.14em;
+      color: #ffe2ee;
+      text-shadow: 0 0 10px var(--red), 0 0 22px var(--pink);
+      white-space: nowrap;
+      opacity: 0;
+      z-index: 9;
+      pointer-events: none;
+    }
+
+    .top-caption {
+      position: absolute;
+      top: 9.5%;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 92%;
+      text-align: center;
+      font-family: var(--serif);
+      font-style: italic;
+      font-size: clamp(1.15rem, 4.5vw, 1.5rem);
+      color: rgba(255, 245, 249, 0.96);
+      text-shadow: 0 0 12px rgba(255, 75, 130, 0.55);
+      opacity: 0;
+      z-index: 10;
+      pointer-events: none;
+    }
+
+    .forgive-wrap {
+      position: absolute;
+      bottom: 11%;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 94%;
+      text-align: center;
+      opacity: 0;
+      z-index: 11;
+      pointer-events: none;
+    }
+
+    .forgive-text {
+      font-family: var(--serif);
+      font-style: italic;
+      font-size: clamp(2.4rem, 10.5vw, 3.8rem);
+      line-height: 1;
+      color: #ff7ba9;
+      text-shadow: 0 0 10px var(--red), 0 0 28px var(--red);
+    }
+
+    .forgive-sub {
+      margin-top: 6px;
+      font-size: 0.52rem;
+      letter-spacing: 0.22em;
+      color: rgba(255, 235, 242, 0.8);
+    }
+
+    .hud {
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.5rem;
+      letter-spacing: 0.14em;
+      color: rgba(255, 230, 240, 0.55);
+      z-index: 12;
+      pointer-events: none;
+    }
+
+    .hud-top { top: 12px; }
+    .hud-bottom { bottom: 12px; }
+    .hud-active { color: var(--pink); }
+
+    .controls {
+      position: absolute;
+      top: 38px;
+      right: 12px;
+      display: flex;
+      gap: 6px;
+      z-index: 30;
+    }
+
+    .ctrl-btn {
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 111, 168, 0.55);
+      background: rgba(12, 4, 8, 0.82);
+      color: #ffd6e6;
+      font-family: var(--mono);
+      font-size: 0.58rem;
+      cursor: pointer;
+    }
+
+    .ctrl-btn.icon-only { width: 28px; padding: 0; display: grid; place-items: center; }
+
+    .glitch-band {
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 18px;
+      top: -20px;
+      background: linear-gradient(to bottom, transparent, rgba(255, 90, 150, 0.28), rgba(90, 240, 255, 0.18), transparent);
+      mix-blend-mode: screen;
+      opacity: 0;
+      z-index: 14;
+      pointer-events: none;
+    }
+
+    .scanlines {
+      position: absolute;
+      inset: 0;
+      background: repeating-linear-gradient(
+        to bottom,
+        rgba(255, 255, 255, 0.055) 0px,
+        rgba(255, 255, 255, 0.055) 1px,
+        transparent 1px,
+        transparent 3px
+      );
+      z-index: 15;
+      pointer-events: none;
+    }
+
+    .film-grain {
+      position: absolute;
+      inset: -20%;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.92' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.28'/%3E%3C/svg%3E");
+      mix-blend-mode: overlay;
+      animation: grain 0.35s steps(2) infinite;
+      z-index: 16;
+      pointer-events: none;
+    }
+
+    @keyframes grain {
+      0% { transform: translate(0, 0); }
+      50% { transform: translate(-2%, 1%); }
+      100% { transform: translate(1%, -2%); }
+    }
+  </style>
+</head>
+<body>
+  <main id="stage" class="stage">
+    <img id="sourcePhoto" src="assets/photo1.jpg" alt="" />
+    <input id="photoPicker" type="file" accept="image/*" />
+
+    <canvas id="textPortraitCanvas"></canvas>
+    <div id="wordWall" class="word-wall" aria-hidden="true"></div>
+    <div id="heroSorry" class="hero-sorry">I'm sorry</div>
+
+    <div id="spotlight" class="spotlight"></div>
+    <div id="calloutFloating" class="callout-floating">JAPANESE ごめんなさい</div>
+    <div id="topCaption" class="top-caption">every word, a different language...</div>
+
+    <div id="forgiveWrap" class="forgive-wrap">
+      <div class="forgive-text">please forgive me</div>
+      <div class="forgive-sub">SEND THIS TO THE ONE YOU'RE SORRY TO</div>
+    </div>
+
+    <div class="hud hud-top">
+      <div>SORRYLETTER.TXT<br />WORDS: 19,000 · LANGS: 49</div>
+      <div>+</div>
+    </div>
+
+    <div class="hud hud-bottom">
+      <span>PORTRAIT</span><span>EAR</span><span>EYES</span><span>LIPS</span><span>CHEEK</span><span class="hud-active">SORRY</span>
+    </div>
+
+    <div id="glitchBand" class="glitch-band"></div>
+    <div class="scanlines"></div>
+    <div class="film-grain"></div>
+
+    <div class="controls">
+      <button id="selectPhotoBtn" class="ctrl-btn" type="button">SELECT PHOTO</button>
+      <button id="replayBtn" class="ctrl-btn icon-only" type="button" aria-label="Replay">↻</button>
+    </div>
+  </main>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+  <script>
+    (() => {
+      const words = [
+        "sorry", "lo siento", "désolé", "ごめんなさい", "미안해",
+        "прости", "மன்னிக்கவும்", "క్షమించు", "ආසියාව", "آسف",
+        "üzgünüm", "συγγνώμη", "xin lỗi", "ขอโทษ", "undskyld"
+      ];
+
+      const spots = [
+        { label: "JAPANESE ごめんなさい", x: "58%", y: "44%" },
+        { label: "SPANISH Lo siento", x: "42%", y: "48%" },
+        { label: "TAMIL மன்னிக்கவும்", x: "62%", y: "55%" },
+        { label: "ENGLISH Sorry ykar", x: "50%", y: "52%" }
+      ];
+
+      const stage = document.getElementById("stage");
+      const sourcePhoto = document.getElementById("sourcePhoto");
+      const photoPicker = document.getElementById("photoPicker");
+      const selectPhotoBtn = document.getElementById("selectPhotoBtn");
+      const canvas = document.getElementById("textPortraitCanvas");
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      const wordWall = document.getElementById("wordWall");
+      const heroSorry = document.getElementById("heroSorry");
+      const spotlight = document.getElementById("spotlight");
+      const calloutFloating = document.getElementById("calloutFloating");
+      const topCaption = document.getElementById("topCaption");
+      const forgiveWrap = document.getElementById("forgiveWrap");
+      const glitchBand = document.getElementById("glitchBand");
+      const replayBtn = document.getElementById("replayBtn");
+
+      let photoLoaded = false;
+
+      function buildWordWall() {
+        const frag = document.createDocumentFragment();
+        for (let i = 0; i < 72; i++) {
+          const el = document.createElement("span");
+          el.className = "wall-word";
+          el.textContent = words[i % words.length];
+          frag.appendChild(el);
+        }
+        wordWall.innerHTML = "";
+        wordWall.appendChild(frag);
+      }
+
+      // Draw portrait purely using horizontal rows of "sorry" words
+      function renderTextPortrait() {
+        const rect = stage.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = Math.max(300, Math.floor(rect.width));
+        const h = Math.max(500, Math.floor(rect.height));
+
+        canvas.width = w * dpr;
+        canvas.height = h * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.fillStyle = "#030102";
+        ctx.fillRect(0, 0, w, h);
+
+        if (!photoLoaded || sourcePhoto.naturalWidth === 0) return;
+
+        const rows = 92;
+        const cols = 42;
+        const rowH = h / rows;
+        const colW = w / cols;
+
+        const sample = document.createElement("canvas");
+        sample.width = cols;
+        sample.height = rows;
+        const sCtx = sample.getContext("2d");
+
+        const imgRatio = sourcePhoto.naturalWidth / sourcePhoto.naturalHeight;
+        const boxRatio = w / h;
+        let sx = 0, sy = 0, sw = sourcePhoto.naturalWidth, sh = sourcePhoto.naturalHeight;
+        if (imgRatio > boxRatio) {
+          sw = sourcePhoto.naturalHeight * boxRatio;
+          sx = (sourcePhoto.naturalWidth - sw) / 2;
+        } else {
+          sh = sourcePhoto.naturalWidth / boxRatio;
+          sy = (sourcePhoto.naturalHeight - sh) * 0.25;
+        }
+        sCtx.drawImage(sourcePhoto, sx, sy, sw, sh, 0, 0, cols, rows);
+
+        const data = sCtx.getImageData(0, 0, cols, rows).data;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        const fontSize = Math.max(6, Math.floor(rowH * 0.92));
+        ctx.font = `500 ${fontSize}px "IBM Plex Mono", monospace`;
+
+        for (let r = 0; r < rows; r++) {
+          const y = r * rowH + rowH * 0.5;
+          const jitterX = (r % 2 === 0 ? 0 : colW * 0.35);
+          let cursorX = jitterX;
+          let wordIdx = r % words.length;
+
+          for (let c = 0; c < cols; c++) {
+            const i = (r * cols + c) * 4;
+            // High-contrast luminance curve so dark bg stays black
+            let lum = (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) / 255;
+            lum = Math.pow(lum, 1.35);
+
+            const word = words[wordIdx++ % words.length] + " ";
+            if (lum > 0.14) {
+              const g = Math.min(255, Math.floor(155 + lum * 100));
+              const b = Math.min(255, Math.floor(175 + lum * 80));
+              const alpha = Math.min(1, 0.22 + lum * 0.85);
+              ctx.fillStyle = `rgba(255, ${g}, ${b}, ${alpha.toFixed(2)})`;
+              ctx.fillText(word, cursorX, y);
+            }
+            cursorX += colW * 1.15;
+            if (cursorX > w) break;
+          }
+        }
+      }
+
+      function glitch() {
+        gsap.fromTo(
+          glitchBand,
+          { top: "-8%", opacity: 0.95, height: gsap.utils.random(10, 26) },
+          { top: "108%", opacity: 0, duration: 0.28, ease: "none" }
+        );
+        gsap.fromTo(stage, { x: gsap.utils.random(-4, 4) }, { x: 0, duration: 0.1, ease: "steps(2)" });
+      }
+
+      let tl = null;
+      function play() {
+        if (tl) tl.kill();
+        tl = gsap.timeline({ repeat: -1, repeatDelay: 0.5 });
+
+        tl
+          .set([canvas, spotlight, calloutFloating, forgiveWrap], { opacity: 0 })
+          .set([wordWall, heroSorry], { opacity: 1, scale: 1 })
+          .set(topCaption, { opacity: 1, textContent: "every word, a different language..." })
+          .to(heroSorry, { scale: 0.6, duration: 1.4, ease: "power2.inOut" })
+          .to(wordWall, { scale: 1.5, opacity: 0, duration: 1.3, ease: "power2.inOut" }, "<")
+          .to(heroSorry, { opacity: 0, duration: 0.45 }, "-=0.45")
+          .call(glitch)
+          .to(canvas, { opacity: 1, scale: 1.0, duration: 1.6, ease: "power2.out" })
+          .set(topCaption, { textContent: "...and every word says sorry." })
+          .to(spotlight, { opacity: 0.9, duration: 0.6 });
+
+        spots.forEach((s) => {
+          tl
+            .to(spotlight, { left: s.x, top: s.y, duration: 1.0, ease: "sine.inOut" })
+            .set(calloutFloating, { textContent: s.label, left: s.x, top: `calc(${s.y} - 7%)` }, "<0.1")
+            .to(calloutFloating, { opacity: 1, duration: 0.25 }, "<")
+            .to(calloutFloating, { opacity: 0, duration: 0.25 }, "+=0.6");
+        });
+
+        tl
+          .call(glitch)
+          .to(spotlight, { opacity: 0, duration: 0.4 })
+          .to(forgiveWrap, { opacity: 1, duration: 1.0, ease: "power2.out" })
+          .to(canvas, { scale: 1.04, duration: 2.2 })
+          .call(glitch)
+          .to([canvas, forgiveWrap, topCaption], { opacity: 0, duration: 0.9 });
+      }
+
+      selectPhotoBtn.addEventListener("click", () => photoPicker.click());
+      photoPicker.addEventListener("change", (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        sourcePhoto.src = URL.createObjectURL(file);
+      });
+
+      sourcePhoto.addEventListener("load", () => {
+        photoLoaded = true;
+        renderTextPortrait();
+        play();
+      });
+
+      sourcePhoto.addEventListener("error", () => {
+        photoLoaded = false;
+      });
+
+      stage.addEventListener("pointermove", (e) => {
+        const r = stage.getBoundingClientRect();
+        const x = ((e.clientX - r.left) / r.width) * 100;
+        const y = ((e.clientY - r.top) / r.height) * 100;
+        gsap.to(spotlight, { left: `${x}%`, top: `${y}%`, opacity: 0.9, duration: 0.2, overwrite: "auto" });
+      });
+
+      replayBtn.addEventListener("click", play);
+      setInterval(() => { if (Math.random() > 0.6) glitch(); }, 3200);
+
+      buildWordWall();
+      play();
+      window.addEventListener("resize", renderTextPortrait);
+    })();
+  </script>
+</body>
+</html>
