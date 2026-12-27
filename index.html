@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Growing Rose — Mobile Cinema</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;1,400&family=Montserrat:wght@300;400&display=swap" rel="stylesheet" />
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      width: 100%; height: 100dvh; overflow: hidden;
+      background: #070204;
+      font-family: 'Montserrat', sans-serif;
+      color: #fbeae8;
+      touch-action: manipulation;
+    }
+    canvas { display: block; width: 100%; height: 100%; }
+
+    /* Soft cinema letterbox + vignette for mobile */
+    #vignette {
+      position: fixed; inset: 0; pointer-events: none; z-index: 2;
+      background: radial-gradient(circle at 50% 48%, transparent 38%, rgba(5, 1, 3, 0.86) 100%);
+    }
+    .bar {
+      position: fixed; left: 0; right: 0; height: 6.5dvh;
+      background: #040102; z-index: 3; pointer-events: none;
+    }
+    #top-bar { top: 0; }
+    #bottom-bar { bottom: 0; }
+
+    /* Stage label (Sprout / Blooming / Memory) */
+    #stage-label {
+      position: fixed; top: calc(6.5dvh + 14px); left: 50%; transform: translateX(-50%);
+      z-index: 5; pointer-events: none; text-align: center;
+      font-family: 'Cormorant Garamond', serif; font-style: italic;
+      font-size: clamp(1.3rem, 6vw, 2rem);
+      color: #ffe8e5;
+      text-shadow: 0 0 22px rgba(215, 35, 65, 0.65);
+      opacity: 0; transition: opacity 0.8s ease;
+      white-space: nowrap;
+    }
+    #stage-label.show { opacity: 1; }
+
+    /* Photo caption */
+    #caption {
+      position: fixed; bottom: calc(6.5dvh + 54px); left: 50%; transform: translateX(-50%);
+      width: 88vw; text-align: center; z-index: 5; pointer-events: none;
+      opacity: 0; transition: opacity 0.7s ease;
+    }
+    #caption.show { opacity: 1; }
+    #caption-main {
+      font-family: 'Cormorant Garamond', serif; font-style: italic;
+      font-size: clamp(1.15rem, 5vw, 1.65rem);
+      color: #fff2f0;
+      text-shadow: 0 2px 16px rgba(0, 0, 0, 0.95);
+    }
+    #caption-sub {
+      margin-top: 2px; font-size: 0.62rem; letter-spacing: 0.24em; text-transform: uppercase;
+      color: rgba(245, 195, 190, 0.72);
+    }
+
+    /* Compact bottom HUD */
+    #hud {
+      position: fixed; bottom: calc(6.5dvh + 12px); left: 14px; right: 14px;
+      z-index: 10; display: flex; align-items: center; justify-content: space-between;
+      gap: 8px;
+    }
+    #dots { display: flex; gap: 6px; align-items: center; }
+    .dot {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: rgba(255, 210, 210, 0.28);
+      transition: all 0.35s ease;
+    }
+    .dot.active {
+      width: 16px; border-radius: 999px;
+      background: #ff5c77;
+      box-shadow: 0 0 10px rgba(255, 92, 119, 0.85);
+    }
+    .actions { display: flex; gap: 8px; }
+    .btn {
+      background: rgba(26, 7, 12, 0.72);
+      border: 1px solid rgba(255, 190, 195, 0.28);
+      color: #fff0ee;
+      padding: 7px 12px; border-radius: 999px;
+      font-size: 0.66rem; letter-spacing: 0.14em; text-transform: uppercase;
+      cursor: pointer; backdrop-filter: blur(8px);
+    }
+    .btn:active { transform: scale(0.95); }
+
+    /* Start screen */
+    #start {
+      position: fixed; inset: 0; z-index: 20;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: 24px; text-align: center;
+      background: radial-gradient(circle at 50% 45%, #22070e 0%, #060103 100%);
+      transition: opacity 0.9s ease, visibility 0.9s ease;
+    }
+    #start.hide { opacity: 0; visibility: hidden; pointer-events: none; }
+    #start h1 {
+      font-family: 'Cormorant Garamond', serif; font-style: italic; font-weight: 400;
+      font-size: clamp(2.2rem, 10vw, 3.3rem);
+      color: #ffe9e6; text-shadow: 0 0 28px rgba(210, 35, 65, 0.55);
+    }
+    #start p {
+      margin: 10px 0 28px; font-size: 0.7rem; letter-spacing: 0.24em; text-transform: uppercase;
+      color: rgba(245, 200, 196, 0.68);
+    }
+    #play-btn { padding: 12px 28px; font-size: 0.74rem; letter-spacing: 0.22em; }
+  </style>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <audio id="bg-music" src="music.mp3" loop preload="auto"></audio>
+
+  <div id="start">
+    <h1>Where Petals Keep Us</h1>
+    <p>Tap to grow the story</p>
+    <button id="play-btn" class="btn">Start Cinema</button>
+  </div>
+
+  <div id="top-bar" class="bar"></div>
+  <div id="bottom-bar" class="bar"></div>
+  <div id="vignette"></div>
+
+  <div id="stage-label">A Tiny Sprout</div>
+
+  <div id="caption">
+    <div id="caption-main"></div>
+    <div id="caption-sub"></div>
+  </div>
+
+  <div id="hud">
+    <div id="dots"></div>
+    <div class="actions">
+      <button id="pause-btn" class="btn">Pause</button>
+      <button id="mute-btn" class="btn">Music</button>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+
+    // =========================================================
+    // 1. YOUR 5-6 PHOTOS & CAPTIONS
+    // =========================================================
+    const MEMORIES = [
+      { src: 'photos/photo1.jpg', caption: 'Where it all began', date: 'Petal I' },
+      { src: 'photos/photo2.jpg', caption: 'Sunlight in your eyes', date: 'Petal II' },
+      { src: 'photos/photo3.jpg', caption: 'Every quiet second', date: 'Petal III' },
+      { src: 'photos/photo4.jpg', caption: 'Closer than words', date: 'Petal IV' },
+      { src: 'photos/photo5.jpg', caption: 'Still my favorite view', date: 'Petal V' },
+      { src: 'photos/photo6.jpg', caption: 'Forever in bloom', date: 'Petal VI' }
+    ];
+
+    // =========================================================
+    // 2. MOBILE-FIRST SCENE & CAMERA
+    // =========================================================
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x070204);
+    scene.fog = new THREE.FogExp2(0x070204, 0.055);
+
+    const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.05, 80);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    document.body.appendChild(renderer.domElement);
+
+    function fitCameraForMobile() {
+      const aspect = window.innerWidth / window.innerHeight;
+      camera.aspect = aspect;
+      // Pull slightly back on narrower portrait screens so the full plant + rose fits comfortably
+      camera.fov = aspect < 0.7 ? 52 : 46;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+    fitCameraForMobile();
+    window.addEventListener('resize', fitCameraForMobile);
+
+    // =========================================================
+    // 3. ROMANTIC LIGHTING
+    // =========================================================
+    scene.add(new THREE.AmbientLight(0x3b121b, 1.35));
+    const keyLight = new THREE.SpotLight(0xffe1d6, 36, 26, Math.PI / 3, 0.65, 1.3);
+    keyLight.position.set(2.5, 5.5, 5.5);
+    scene.add(keyLight);
+
+    const rimLight = new THREE.PointLight(0xe61c42, 22, 16);
+    rimLight.position.set(-2.8, 1.5, -2.2);
+    scene.add(rimLight);
+
+    // =========================================================
+    // 4. PETAL GEOMETRY (Cupped Rose Petal)
+    // =========================================================
+    function makePetalGeo(w = 0.78, h = 1.05, curl = 0.28) {
+      const geo = new THREE.PlaneGeometry(w, h, 14, 18);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        let x = pos.getX(i);
+        let y = pos.getY(i);
+        const v = (y + h / 2) / h;
+        const u = x / (w / 2);
+
+        const profile = Math.sin(v * Math.PI * 0.88) * (0.45 + 0.72 * Math.pow(v, 0.45));
+        x = u * (w / 2) * profile;
+
+        const cup = u * u * 0.2 * Math.sin(v * Math.PI);
+        const arch = Math.sin(v * Math.PI) * 0.1;
+        const tipCurl = Math.pow(v, 3.0) * curl;
+        pos.setXYZ(i, x, y + h / 2, cup + arch - tipCurl);
+      }
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    const rosePetalGeo = makePetalGeo(0.62, 0.82, 0.3);
+
+    // =========================================================
+    // 5. GROWING PLANT + SMALL FULL ROSE
+    // =========================================================
+    const plantGroup = new THREE.Group();
+    plantGroup.position.set(0, -1.55, 0);
+    scene.add(plantGroup);
+
+    // Glowing soil/seed mound
+    const soil = new THREE.Mesh(
+      new THREE.SphereGeometry(0.42, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.45),
+      new THREE.MeshStandardMaterial({ color: 0x1b0b0e, roughness: 0.95 })
+    );
+    soil.scale.set(1.25, 0.35, 1.0);
+    plantGroup.add(soil);
+
+    // Stem (scales vertically from 0 -> 1 as plant grows)
+    const stemPivot = new THREE.Group();
+    const stemMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.032, 0.055, 2.25, 10),
+      new THREE.MeshStandardMaterial({ color: 0x1d4d27, roughness: 0.65 })
+    );
+    stemMesh.position.y = 1.12;
+    stemPivot.add(stemMesh);
+    plantGroup.add(stemPivot);
+
+    // Leaves that unfurl along the stem
+    const leafGeo = makePetalGeo(0.48, 0.72, 0.14);
+    const leafMat = new THREE.MeshStandardMaterial({
+      color: 0x225c2f, roughness: 0.55, side: THREE.DoubleSide
+    });
+    const leaves = [];
+    [
+      { y: 0.68, rotY: 0.4, side: 1 },
+      { y: 1.18, rotY: 2.3, side: -1 },
+      { y: 1.65, rotY: 4.1, side: 1 }
+    ].forEach((cfg) => {
+      const lp = new THREE.Group();
+      lp.position.y = cfg.y;
+      lp.rotation.y = cfg.rotY;
+      const lm = new THREE.Mesh(leafGeo, leafMat);
+      lm.rotation.x = 1.35 * cfg.side;
+      lm.scale.setScalar(0.01);
+      lp.add(lm);
+      plantGroup.add(lp);
+      leaves.push(lm);
+    });
+
+    // Small compact rose head at top of stem
+    const roseHead = new THREE.Group();
+    roseHead.position.y = 2.28;
+    plantGroup.add(roseHead);
+
+    const core = new THREE.Mesh(
+      new THREE.SphereGeometry(0.14, 14, 14),
+      new THREE.MeshStandardMaterial({ color: 0x6b0516, emissive: 0x3b040c, roughness: 0.5 })
+    );
+    roseHead.add(core);
+
+    const rosePetals = [];
+    const goldenAngle = 2.39996;
+    for (let i = 0; i < 28; i++) {
+      const t = i / 27;
+      const pivot = new THREE.Group();
+      pivot.rotation.y = i * goldenAngle;
+
+      const mat = new THREE.MeshPhysicalMaterial({
+        color: new THREE.Color().setHSL(THREE.MathUtils.lerp(0.96, 0.985, t), 0.92, THREE.MathUtils.lerp(0.22, 0.36, t)),
+        emissive: 0x290209,
+        roughness: 0.4,
+        clearcoat: 0.2,
+        side: THREE.DoubleSide
+      });
+      const mesh = new THREE.Mesh(rosePetalGeo, mat);
+      const s = THREE.MathUtils.lerp(0.32, 0.86, Math.pow(t, 0.85));
+      mesh.scale.set(s, s, s);
+      mesh.position.z = THREE.MathUtils.lerp(0.05, 0.2, t);
+      pivot.add(mesh);
+      roseHead.add(pivot);
+
+      rosePetals.push({
+        mesh,
+        budTilt: THREE.MathUtils.lerp(0.12, 0.26, t),
+        bloomTilt: THREE.MathUtils.lerp(0.45, 1.42, Math.pow(t, 0.88))
+      });
+    }
+
+    // =========================================================
+    // 6. AMBIENT FALLING PETALS (Cinema Tunnel Depth)
+    // =========================================================
+    const ambientPetals = [];
+    for (let i = 0; i < 42; i++) {
+      const mat = new THREE.MeshStandardMaterial({
+        color: 0x9c0c24, roughness: 0.5, side: THREE.DoubleSide, transparent: true, opacity: 0.72
+      });
+      const m = new THREE.Mesh(rosePetalGeo, mat);
+      const s = 0.18 + Math.random() * 0.2;
+      m.scale.set(s, s, s);
+      m.position.set((Math.random() - 0.5) * 6.5, (Math.random() - 0.5) * 7, -14 + Math.random() * 16);
+      scene.add(m);
+      ambientPetals.push({
+        m,
+        speedY: 0.4 + Math.random() * 0.55,
+        phase: Math.random() * Math.PI * 2,
+        baseX: m.position.x
+      });
+    }
+
+    // =========================================================
+    // 7. PHOTO-PETALS (Each Fallen Petal Contains a Photo)
+    // =========================================================
+    function makeFallbackPhoto(i, caption) {
+      const c = document.createElement('canvas');
+      c.width = 720; c.height = 1080;
+      const ctx = c.getContext('2d');
+      const g = ctx.createLinearGradient(0, 0, 720, 1080);
+      g.addColorStop(0, '#5a1020');
+      g.addColorStop(0.55, '#250710');
+      g.addColorStop(1, '#0d0205');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 720, 1080);
+
+      ctx.strokeStyle = 'rgba(255, 210, 205, 0.45)';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(36, 36, 648, 1008);
+
+      ctx.fillStyle = '#ffe9e6';
+      ctx.font = 'italic 50px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`Photo ${i + 1}`, 360, 500);
+
+      ctx.fillStyle = 'rgba(255, 205, 200, 0.72)';
+      ctx.font = '26px sans-serif';
+      ctx.fillText(`photos/photo${i + 1}.jpg`, 360, 565);
+
+      ctx.font = 'italic 32px Georgia, serif';
+      ctx.fillText(caption, 360, 650);
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    const photoPetalGeo = makePetalGeo(1.75, 2.45, 0.14);
+    const loader = new THREE.TextureLoader();
+
+    const photoPetals = MEMORIES.map((mem, idx) => {
+      const tex = makeFallbackPhoto(idx, mem.caption);
+      const mat = new THREE.MeshStandardMaterial({
+        map: tex,
+        emissive: 0x26080e,
+        emissiveMap: tex,
+        emissiveIntensity: 0.35,
+        roughness: 0.45,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0
+      });
+
+      loader.load(mem.src, (loaded) => {
+        loaded.colorSpace = THREE.SRGBColorSpace;
+        mat.map = loaded;
+        mat.emissiveMap = loaded;
+        mat.needsUpdate = true;
+      }, undefined, () => {});
+
+      const mesh = new THREE.Mesh(photoPetalGeo, mat);
+      // Thin crimson border backing so it reads as a fallen rose petal holding the photo
+      const rim = new THREE.Mesh(
+        makePetalGeo(1.85, 2.55, 0.16),
+        new THREE.MeshStandardMaterial({ color: 0x7c081d, roughness: 0.5, side: THREE.DoubleSide, transparent: true, opacity: 0 })
+      );
+      rim.position.z = -0.03;
+      mesh.add(rim);
+
+      mesh.visible = false;
+      scene.add(mesh);
+      return { mesh, rim, mat, rimMat: rim.material, mem };
+    });
+
+    // =========================================================
+    // 8. UI & TIMELINE STATE MACHINE
+    // =========================================================
+    const startEl = document.getElementById('start');
+    const playBtn = document.getElementById('play-btn');
+    const pauseBtn = document.getElementById('pause-btn');
+    const muteBtn = document.getElementById('mute-btn');
+    const stageEl = document.getElementById('stage-label');
+    const captionEl = document.getElementById('caption');
+    const captionMain = document.getElementById('caption-main');
+    const captionSub = document.getElementById('caption-sub');
+    const dotsEl = document.getElementById('dots');
+    const audio = document.getElementById('bg-music');
+
+    const dots = MEMORIES.map((_, i) => {
+      const d = document.createElement('div');
+      d.className = 'dot' + (i === 0 ? ' active' : '');
+      dotsEl.appendChild(d);
+      return d;
+    });
+
+    let started = false;
+    let paused = false;
+    let muted = false;
+    let tPhase = 0;
+    let time = 0;
+    let photoIndex = 0;
+
+    // Phases:
+    // 'grow_plant' -> 'bloom_rose' -> 'petal_fall' -> 'zoom_through' -> 'zoom_out_next'
+    let phase = 'grow_plant';
+    const DUR = {
+      grow_plant: 3.6,
+      bloom_rose: 3.0,
+      petal_fall: 2.6,
+      zoom_through: 3.4,
+      zoom_out_next: 2.5
+    };
+
+    function setPhase(next) {
+      phase = next;
+      tPhase = 0;
+    }
+
+    function updateDots(activeIdx) {
+      dots.forEach((d, i) => d.classList.toggle('active', i === activeIdx));
+    }
+
+    playBtn.addEventListener('click', () => {
+      started = true;
+      startEl.classList.add('hide');
+      audio.volume = 0.55;
+      audio.play().catch(() => {});
+    });
+
+    pauseBtn.addEventListener('click', () => {
+      paused = !paused;
+      pauseBtn.textContent = paused ? 'Resume' : 'Pause';
+    });
+
+    muteBtn.addEventListener('click', () => {
+      muted = !muted;
+      if (muted) { audio.pause(); muteBtn.textContent = 'Muted'; }
+      else { audio.play().catch(() => {}); muteBtn.textContent = 'Music'; }
+    });
+
+    const clamp01 = (v) => Math.max(0, Math.min(1, v));
+    const easeInOut = (v) => v < 0.5 ? 2 * v * v : 1 - Math.pow(-2 * v + 2, 2) / 2;
+    const easeOut = (v) => 1 - Math.pow(1 - v, 3);
+
+    let last = performance.now();
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min((now - last) / 1000, 0.05);
+      last = now;
+
+      if (!paused) {
+        time += dt;
+        if (started) tPhase += dt;
+      }
+
+      // Ambient falling petals
+      ambientPetals.forEach((ap) => {
+        ap.m.position.y -= ap.speedY * dt;
+        ap.m.position.x = ap.baseX + Math.sin(time * 0.9 + ap.phase) * 0.45;
+        ap.m.rotation.x += dt * 0.8;
+        ap.m.rotation.y += dt * 0.6;
+        if (ap.m.position.y < -4.2) ap.m.position.y = 4.2;
+      });
+
+      if (!started) {
+        stemPivot.scale.set(1, 0.05, 1);
+        roseHead.scale.setScalar(0.05);
+        renderer.render(scene, camera);
+        return;
+      }
+
+      const raw = clamp01(tPhase / DUR[phase]);
+      const e = easeInOut(raw);
+
+      if (phase === 'grow_plant') {
+        plantGroup.visible = true;
+        stageEl.textContent = 'A Tiny Sprout';
+        stageEl.classList.add('show');
+        captionEl.classList.remove('show');
+
+        const g = easeOut(raw);
+        stemPivot.scale.set(1, Math.max(0.04, g), 1);
+        roseHead.position.y = 0.1 + g * 2.18;
+        roseHead.scale.setScalar(0.22 + g * 0.45);
+        leaves.forEach((lm, idx) => {
+          const lp = clamp01((raw - idx * 0.2) / 0.55);
+          lm.scale.setScalar(Math.max(0.001, easeOut(lp) * 0.72));
+        });
+        rosePetals.forEach((rp) => { rp.mesh.rotation.x = rp.budTilt; });
+
+        camera.position.set(0, -0.35, 6.6);
+        camera.lookAt(0, -0.35, 0);
+
+        if (raw >= 1) setPhase('bloom_rose');
+      }
+
+      else if (phase === 'bloom_rose') {
+        stageEl.textContent = 'In Full Bloom';
+        const b = easeOut(raw);
+        roseHead.scale.setScalar(0.67 + b * 0.35);
+        roseHead.rotation.y = time * 0.35;
+        rosePetals.forEach((rp) => {
+          rp.mesh.rotation.x = THREE.MathUtils.lerp(rp.budTilt, rp.bloomTilt, b);
+        });
+
+        camera.position.set(Math.sin(time * 0.5) * 0.22, 0.15, THREE.MathUtils.lerp(6.4, 4.4, b));
+        camera.lookAt(0, 0.22, 0);
+
+        if (raw >= 1) {
+          stageEl.classList.remove('show');
+          setPhase('petal_fall');
+        }
+      }
+
+      else if (phase === 'petal_fall') {
+        const cur = photoPetals[photoIndex];
+        const prev = photoPetals[(photoIndex - 1 + photoPetals.length) % photoPetals.length];
+        if (photoIndex > 0) prev.mesh.visible = false;
+
+        cur.mesh.visible = true;
+        cur.mat.opacity = clamp01(raw * 1.4);
+        cur.rimMat.opacity = clamp01(raw * 1.4);
+
+        // Petal drops from the rose down into camera frame
+        cur.mesh.position.set(
+          Math.sin(raw * Math.PI * 1.5) * 0.45,
+          THREE.MathUtils.lerp(2.6, 0.1, e),
+          THREE.MathUtils.lerp(0.8, 2.2, e)
+        );
+        cur.mesh.rotation.set(
+          THREE.MathUtils.lerp(0.85, -0.05, e),
+          Math.sin(raw * Math.PI) * 0.28,
+          Math.sin(raw * Math.PI * 2) * 0.08
+        );
+
+        // Subtle pull-back so the whole falling photo-petal is framed
+        camera.position.set(0, THREE.MathUtils.lerp(0.2, 0.05, e), THREE.MathUtils.lerp(4.4, 5.6, e));
+        camera.lookAt(cur.mesh.position.x * 0.4, cur.mesh.position.y, cur.mesh.position.z);
+
+        // Keep the rose gently visible behind as it shrinks slightly
+        plantGroup.scale.setScalar(THREE.MathUtils.lerp(1, 0.72, e));
+
+        if (raw >= 1) {
+          captionMain.textContent = `"${cur.mem.caption}"`;
+          captionSub.textContent = cur.mem.date;
+          captionEl.classList.add('show');
+          updateDots(photoIndex);
+          setPhase('zoom_through');
+        }
+      }
+
+      else if (phase === 'zoom_through') {
+        const cur = photoPetals[photoIndex];
+        cur.mesh.visible = true;
+        cur.mesh.position.set(0, 0.08, 2.2);
+        cur.mesh.rotation.set(0, Math.sin(time * 0.5) * 0.05, 0);
+        cur.mat.opacity = 1;
+        cur.rimMat.opacity = 0.9;
+
+        // Camera zooms *through* the photo-petal
+        const camZ = THREE.MathUtils.lerp(5.6, 1.35, e);
+        camera.position.set(0, 0.08, camZ);
+        camera.lookAt(0, 0.08, 2.2);
+
+        if (raw >= 1) {
+          captionEl.classList.remove('show');
+          setPhase('zoom_out_next');
+        }
+      }
+
+      else if (phase === 'zoom_out_next') {
+        const prev = photoPetals[photoIndex];
+        const nextIndex = (photoIndex + 1) % photoPetals.length;
+        const next = photoPetals[nextIndex];
+
+        // Previous photo fades out as camera zooms back through it
+        prev.mat.opacity = clamp01(1 - raw * 1.6);
+        prev.rimMat.opacity = prev.mat.opacity;
+        if (raw > 0.65) prev.mesh.visible = false;
+
+        // Next petal enters from above while camera zooms out
+        next.mesh.visible = true;
+        next.mat.opacity = clamp01((raw - 0.25) / 0.75);
+        next.rimMat.opacity = next.mat.opacity;
+        next.mesh.position.set(
+          Math.cos(raw * Math.PI) * 0.35,
+          THREE.MathUtils.lerp(3.2, 0.15, e),
+          THREE.MathUtils.lerp(-1.2, 2.1, e)
+        );
+        next.mesh.rotation.set(
+          THREE.MathUtils.lerp(0.65, -0.04, e),
+          Math.sin(raw * Math.PI) * 0.2,
+          0
+        );
+
+        camera.position.set(0, 0.1, THREE.MathUtils.lerp(1.35, 5.7, e));
+        camera.lookAt(0, 0.1, 1.8);
+
+        if (raw >= 1) {
+          photoIndex = nextIndex;
+          captionMain.textContent = `"${next.mem.caption}"`;
+          captionSub.textContent = next.mem.date;
+          captionEl.classList.add('show');
+          updateDots(photoIndex);
+          setPhase('zoom_through');
+        }
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
